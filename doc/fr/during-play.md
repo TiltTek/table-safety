@@ -1,4 +1,4 @@
-<!-- phil-dev source-sha256=895ac4ce83cdc70ca723c139715557afe65441ead8b6c361b1c72cabcd01b8e7 -->
+<!-- phil-dev source-sha256=3d8e8d1fe16787a3f8535893dc815bcca4e1f1046580a5cccba53177e4c4210e -->
 # Pendant la partie
 
 ## Les signaux
@@ -28,6 +28,10 @@ Un signal dit qui l'a levé seulement à une table qui a choisi des signaux nomi
 d'étape ni le point d'étape lui-même. Un signal anonyme n'a pas d'auteur : le stockage n'en garde aucun, l'observateur
 n'en diffuse aucun. Son identifiant est tiré au hasard, de sorte qu'il ne dit rien de qui l'a levé ni de quand.
 
+Une table peut choisir des signaux nominatifs alors que la page d'un participant dit encore que le sien est anonyme.
+`raise()` prend donc, en dernier, à qui on a dit au participant que son nom serait montré, `namedTo` : null pour
+personne. Un nom qui irait plus loin qu'annoncé est omis, et le signal est levé quand même.
+
 ## Qui voit un signal
 
 | Signal | Vu par |
@@ -51,12 +55,14 @@ Chaque signal sauf le point d'étape et la réponse que tout va bien est une ale
 
 ```php
 $safety->countUnacknowledged($table);  // 2
-$safety->unacknowledged($table);       // the first page, oldest first
-$safety->unacknowledged($table, 50);   // the next page
+$page = $safety->unacknowledged($table);        // the first page, oldest first
+$page->signals;                                 // its alerts
+$safety->unacknowledged($table, $page->next);   // the next page; $page->next is null on the last one
 ```
 
-Une page contient `TableSafety::UNACKNOWLEDGED_PAGE`, 50, alertes. Une carte X levée avant cent autres signaux sort de
-la liste de `TableSafety::signals()`, mais reste en tête des alertes pas encore vues.
+Une page contient `TableSafety::UNACKNOWLEDGED_PAGE`, 50, alertes. La suivante commence après sa dernière alerte :
+celles vues entre-temps dans une autre fenêtre ne lui en font jamais sauter. Une carte X levée avant cent autres signaux
+sort de la liste de `TableSafety::signals()`, mais reste en tête des alertes pas encore vues.
 
 ## L'observateur
 
@@ -91,4 +97,4 @@ recommence le décompte. Le stockage compte les réponses au dernier point d'ét
 les lire : quel que soit le nombre de réponses reçues, afficher un écran coûte autant. Seule la liste de
 `TableSafety::signals()` s'arrête aux `TableSafety::SIGNALS_LIMIT` derniers, 100, pour un écran. Le nombre de réponses
 d'un participant à un point d'étape revient à l'application, puisqu'une réponse anonyme ne dit pas qui l'a donnée :
-`tilttek/table-safety-bundle` en permet une.
+`tilttek/table-safety-bundle` en permet deux par défaut.

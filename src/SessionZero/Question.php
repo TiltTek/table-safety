@@ -88,6 +88,43 @@ final readonly class Question
     }
 
     /**
+     * What the question still takes of an answer given before the session zero changed: the text of a text question, the
+     * options it still offers, null when nothing is left of it.
+     *
+     * @param string|list<string> $answer
+     *
+     * @return string|list<string>|null
+     */
+    public function keep(string|array $answer): string|array|null
+    {
+        if (QuestionKind::Choices === $this->kind) {
+            $kept = \is_array($answer) ? array_values(array_filter($answer, fn (string $option): bool => \array_key_exists($option, $this->options))) : [];
+
+            return [] === $kept ? null : $kept;
+        }
+
+        return \is_string($answer) && (QuestionKind::Text === $this->kind || \array_key_exists($answer, $this->options)) ? $answer : null;
+    }
+
+    /**
+     * The label of each option an answer chose, by option key; the key of one the application translates. None for a text.
+     *
+     * @param string|list<string> $answer as `accept()` returned it
+     *
+     * @return array<array-key, string>
+     */
+    public function labels(string|array $answer): array
+    {
+        $labels = [];
+
+        foreach (QuestionKind::Text === $this->kind ? [] : (array) $answer as $option) {
+            $labels[$option] = $this->options[$option] ?? $option;
+        }
+
+        return $labels;
+    }
+
+    /**
      * @return array{key: string, kind: string, prompt: ?string, options: array<array-key, ?string>, required: bool}
      */
     public function toArray(): array

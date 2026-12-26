@@ -191,6 +191,45 @@ final class TemplateTest extends TestCase
         Template::fromArray(['key' => 'mine', 'questions' => ['a']]);
     }
 
+    public function testAnAnswerIsStoredWithTheWordingOfAQuestionTheGameMasterWrote(): void
+    {
+        $template = new Template('own', [
+            new Question('tone', QuestionKind::Text),
+            new Question('own-1', QuestionKind::Text, 'Who drives?'),
+            new Question('own-2', QuestionKind::Choice, 'Snacks?', ['1' => 'Chips', 'fruit' => null]),
+        ]);
+        $answers = $template->answer(['tone' => 'dark', 'own-1' => 'Me', 'own-2' => '1']);
+        $stored = $answers->toStored();
+
+        self::assertSame([
+            'tone' => 'dark',
+            'own-1' => ['answer' => 'Me', 'prompt' => 'Who drives?', 'options' => []],
+            'own-2' => ['answer' => '1', 'prompt' => 'Snacks?', 'options' => [1 => 'Chips']],
+        ], $stored);
+        self::assertEquals($answers, Answers::fromArray($stored));
+        self::assertSame(['tone' => 'dark', 'own-1' => 'Me', 'own-2' => '1'], Answers::fromArray($stored)->toArray());
+        self::assertSame(['own-1' => ['prompt' => 'P', 'options' => ['a' => 'A']]], Answers::fromArray(['own-1' => ['answer' => 'a', 'prompt' => 'P', 'options' => ['a' => 'A', 'b' => 3]]])->asked());
+        self::assertSame(['own-1' => ['prompt' => 'P', 'options' => []]], Answers::fromArray(['own-1' => ['answer' => 'a', 'prompt' => 'P']])->asked());
+
+        $this->expectException(InvalidAnswer::class);
+
+        Answers::fromArray(['own-1' => ['prompt' => 'P']]);
+    }
+
+    public function testTheFingerprintChangesWithTheQuestions(): void
+    {
+        $of = static fn (string $key, Question ...$questions): string => new Template($key, array_values($questions))->fingerprint();
+        $a = new Question('a', QuestionKind::Text, 'A?');
+        $b = new Question('b', QuestionKind::Text);
+        $fingerprint = $of('one', $a, $b);
+
+        self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/', $fingerprint);
+        self::assertSame($fingerprint, $of('two', $a, $b));
+        self::assertNotSame($fingerprint, $of('one', $b, $a));
+        self::assertNotSame($fingerprint, $of('one', $a));
+        self::assertNotSame($fingerprint, $of('one', new Question('a', QuestionKind::Text, 'Another?'), $b));
+    }
+
     public function testAnswersAreReadBack(): void
     {
         $answers = Answers::fromArray(['tone' => 'dark', 'pillars' => ['combat', 'social'], 'empty' => []]);
@@ -202,6 +241,15 @@ final class TemplateTest extends TestCase
 
     public function testAStoredAnswerIsATextOrAListOfTexts(): void
     {
+        self::assertSame(['a'], array_values(Answers::fromArray(['1' => ['answer' => 'a', 'prompt' => 'P']])->toArray()));
+
+        try {
+            Answers::fromArray([1 => null]);
+            self::fail('The answer is refused.');
+        } catch (InvalidAnswer $invalidAnswer) {
+            self::assertSame('The stored answer to "1" is neither a text nor a list of options.', $invalidAnswer->getMessage());
+        }
+
         foreach ([1, ['a' => 'b'], ['a', 2], null] as $answer) {
             try {
                 Answers::fromArray(['tone' => $answer]);
@@ -218,5 +266,36 @@ final class TemplateTest extends TestCase
         self::assertInstanceOf(Question::class, $question);
 
         return $question;
+    }
+
+    public function testOnlyWhatTheQuestionsStillTakeOfEarlierAnswersIsKept(): void
+    {
+        $offered = ['light' => null, 'dark' => null, 'mixed' => null];
+        $template = new Template('campaign', [
+            new Question('tone', QuestionKind::Choice, options: $offered, required: true),
+            new Question('mood', QuestionKind::Choice, options: $offered),
+            new Question('genre', QuestionKind::Choice, options: $offered),
+            new Question('pillars', QuestionKind::Choices, options: $offered),
+            new Question('gone', QuestionKind::Choices, options: $offered),
+            new Question('single', QuestionKind::Choices, options: $offered),
+            new Question('comfort', QuestionKind::Text),
+            new Question('notes', QuestionKind::Text),
+            new Question('unanswered', QuestionKind::Text, required: true),
+        ]);
+
+        self::assertSame(
+            ['tone' => 'dark', 'pillars' => ['mixed', 'light'], 'comfort' => 'Breaks'],
+            $template->keep(new Answers([
+                'tone' => 'dark',
+                'mood' => 'grim',
+                'genre' => ['dark'],
+                'pillars' => ['combat', 'mixed', 'light'],
+                'gone' => ['combat'],
+                'single' => 'dark',
+                'comfort' => 'Breaks',
+                'notes' => ['dark'],
+                'expectations' => 'A slow burn',
+            ]))->toArray(),
+        );
     }
 }

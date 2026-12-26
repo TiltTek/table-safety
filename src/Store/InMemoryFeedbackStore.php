@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tilttek\TableSafety\Store;
 
+use Closure;
 use DateTimeImmutable;
 use Override;
 use Phil\Resource\ResourceReference;
@@ -22,7 +23,13 @@ final class InMemoryFeedbackStore implements FeedbackStore
     #[Override]
     public function save(Feedback $feedback): void
     {
-        $this->feedback[$feedback->table->toString()][$feedback->session][$feedback->participant->toString()] = $feedback;
+        $given = $this->feedback[$feedback->table->toString()][$feedback->session] ?? [];
+        $participant = $feedback->participant->toString();
+        /** @var list<int> $places */
+        $places = array_column($given, 'place');
+        $place = $given[$participant]->place ?? 1 + max([0, ...$places]);
+
+        $this->feedback[$feedback->table->toString()][$feedback->session][$participant] = $feedback->placed($place);
     }
 
     #[Override]
@@ -53,33 +60,41 @@ final class InMemoryFeedbackStore implements FeedbackStore
     #[Override]
     public function eraseParticipant(ResourceReference $participant): int
     {
-        $erased = 0;
-
-        foreach ($this->feedback as $table => $sessions) {
-            foreach ($sessions as $session => $feedback) {
-                if (isset($feedback[$participant->toString()])) {
-                    unset($this->feedback[$table][$session][$participant->toString()]);
-                    ++$erased;
-                }
-            }
-        }
-
-        return $erased;
+        return $this->takeOut(static fn (Feedback $given): bool => $given->participant->equals($participant));
     }
 
     #[Override]
     public function purge(DateTimeImmutable $before): int
     {
-        $purged = 0;
+        return $this->takeOut(static fn (Feedback $given): bool => $given->givenAt < $before);
+    }
+
+    /**
+     * @param Closure(Feedback): bool $leaves
+     */
+    private function takeOut(Closure $leaves): int
+    {
+        $taken = 0;
 
         foreach ($this->feedback as $table => $sessions) {
             foreach ($sessions as $session => $feedback) {
-                $kept = array_filter($feedback, static fn (Feedback $given): bool => $given->givenAt >= $before);
-                $purged += \count($feedback) - \count($kept);
-                $this->feedback[$table][$session] = $kept;
+                $left = [];
+                $named = false;
+
+                foreach ($feedback as $given) {
+                    if (!$given->isVacated() && $leaves($given)) {
+                        $given = $given->vacated();
+                        ++$taken;
+                    }
+
+                    $named = $named || !$given->isVacated();
+                    $left[$given->participant->toString()] = $given;
+                }
+
+                $this->feedback[$table][$session] = $named ? $left : [];
             }
         }
 
-        return $purged;
+        return $taken;
     }
 }

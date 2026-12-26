@@ -14,7 +14,9 @@ use Tilttek\TableSafety\Feedback\Feedback;
 interface FeedbackStore
 {
     /**
-     * Keeps the feedback, in the place of the one of its table, session and participant.
+     * Keeps the feedback instead of the one of its table, session and participant, with the `$place` of that one; the
+     * first one of a participant takes the place after the session's last, the vacated ones counted. Two that arrive
+     * together never share a place.
      */
     public function save(Feedback $feedback): void;
 
@@ -29,12 +31,14 @@ interface FeedbackStore
     public function ofParticipant(ResourceReference $participant): array;
 
     /**
-     * Deletes the participant's feedback at every table; the number deleted.
+     * Takes the participant's feedback out of every table, each replaced by `Feedback::vacated()` while the session holds
+     * another participant's; the number taken out.
      */
     public function eraseParticipant(ResourceReference $participant): int;
 
     /**
-     * Deletes the feedback of every table last given before a moment; the number deleted.
+     * Takes out the feedback of every table last given before a moment, each replaced by `Feedback::vacated()` while the
+     * session holds a later one; the number taken out, the places already vacated left out.
      */
     public function purge(DateTimeImmutable $before): int;
 }
